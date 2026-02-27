@@ -2,14 +2,14 @@ import { Groq } from 'groq-sdk';
 import { config } from 'dotenv';
 import Crop from '../models/Crops.js';
 
-config(); // Load environment variables
+config(); 
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
-// ✅ Improved ingredient extractor
+
 function extractIngredientsFromText(text) {
   return text
-    .replace(/[^a-zA-Z0-9, ]/g, '') // Remove punctuation
+    .replace(/[^a-zA-Z0-9, ]/g, '') 
     .split(',')
     .map(item => item.trim().toLowerCase())
     .filter(item => item.length > 0);
