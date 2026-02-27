@@ -253,3 +253,74 @@ export const getFarmerAnalytics = async (req, res) => {
     res.status(500).json({ message: 'Failed to load dashboard data', error: error.message });
   }
 };
+
+export const updateCrop = async (req, res) => {
+  try {
+    const crop = await Crop.findById(req.params.id);
+    if (!crop) {
+      return res.status(404).json({ message: 'Crop not found' });
+    }
+
+    if (crop.farmer.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Unauthorized to update this crop' });
+    }
+
+    const updatableFields = [
+      'name',
+      'price',
+      'availability',
+      'image',
+      'regionPincodes',
+      'type',
+      'quantity',
+      'location'
+    ];
+
+    updatableFields.forEach((field) => {
+      if (req.body[field] !== undefined) {
+        crop[field] = req.body[field];
+      }
+    });
+
+    const updatedCrop = await crop.save();
+    res.json(updatedCrop);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to update crop', error: error.message });
+  }
+};
+
+export const fulfillFarmerOrder = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const hasItemsForFarmer = order.items.some(
+      (item) => item.farmerId.toString() === req.user._id.toString()
+    );
+
+    if (!hasItemsForFarmer) {
+      return res.status(403).json({ message: 'Unauthorized to fulfill this order' });
+    }
+
+    if (order.fulfilled) {
+      return res.status(400).json({ message: 'Order already fulfilled' });
+    }
+
+    if (!order.deliveryTime) {
+      order.deliveryTime = 30;
+    }
+
+    const deliveryMilliseconds = order.deliveryTime * 60 * 1000;
+    const estimatedFulfillmentDate = new Date(order.createdAt.getTime() + deliveryMilliseconds);
+
+    order.fulfilled = true;
+    order.fulfilledAt = estimatedFulfillmentDate;
+
+    const updatedOrder = await order.save();
+    res.status(200).json(updatedOrder);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to fulfill order', error: error.message });
+  }
+};
