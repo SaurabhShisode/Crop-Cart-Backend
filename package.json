@@ -4,7 +4,9 @@
   "description": "Mock backend for CropCart using json-server",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test \"tests/*.test.js\""
   },
   "keywords": [
     "json-server",
@@ -30,6 +32,7 @@
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
+    "mongodb-memory-server-core": "^12.1.0",
     "nodemon": "^3.1.10"
   },
   "type": "module",

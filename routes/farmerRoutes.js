@@ -1,12 +1,13 @@
 import express from 'express';
 import {
   addCrop,
-  getMyCrops,
-  getMyOrders, 
   deleteCrop,
+  fulfillFarmerOrder,
   getFarmerAnalytics,
+  getMyCrops,
+  getMyOrders,
+  setOrderStatus,
   updateCrop,
-  fulfillFarmerOrder
 } from '../controllers/farmerController.js';
 import { protect, requireFarmer } from '../middleware/authMiddleware.js';
 
@@ -17,10 +18,12 @@ router.use(protect, requireFarmer);
 router.post('/crops', addCrop);
 router.get('/crops', getMyCrops);
 router.put('/crops/:id', updateCrop);
-
-router.delete('/crops/:id', protect, requireFarmer, deleteCrop);
+router.delete('/crops/:id', deleteCrop);
 
 router.get('/orders', getMyOrders);
-router.get('/analytics', protect, getFarmerAnalytics);
+router.put('/orders/:id/status', setOrderStatus);
 router.put('/orders/:id/fulfill', fulfillFarmerOrder);
+
+router.get('/analytics', getFarmerAnalytics);
+
 export default router;

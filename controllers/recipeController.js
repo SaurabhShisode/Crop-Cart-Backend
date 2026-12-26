@@ -1,83 +1,62 @@
 import { Groq } from 'groq-sdk';
-import { config } from 'dotenv';
 import Crop from '../models/Crops.js';
+import { HttpError } from '../lib/httpError.js';
 
-config(); 
+let groq;
+const remembered = new Map();
+const MAX_REMEMBERED = 300;
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+export function readIngredients(text) {
+  const names = text
+    .replace(/[^a-zA-Z0-9,\n ]/g, '')
+    .split(/[,\n]/)
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item.length > 1 && item.length <= 40);
+  return [...new Set(names)].slice(0, 30);
+}
 
-
-function extractIngredientsFromText(text) {
-  return text
-    .replace(/[^a-zA-Z0-9, ]/g, '') 
-    .split(',')
-    .map(item => item.trim().toLowerCase())
-    .filter(item => item.length > 0);
+async function askForIngredients(meal) {
+  groq ??= new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const chat = await groq.chat.completions.create({
+    messages: [
+      {
+        role: 'system',
+        content: 'Return only a comma-separated list of raw ingredients with no explanation, no instructions.',
+      },
+      {
+        role: 'user',
+        content: `Give only ingredients for "${meal}". Like: paneer, tomato, onion, garlic. No extra words.`,
+      },
+    ],
+    model: 'llama-3.1-8b-instant',
+    temperature: 0.5,
+    max_tokens: 500,
+    top_p: 1,
+  });
+  return readIngredients(chat.choices[0]?.message?.content || '');
 }
 
 export const getMatchedIngredientsFromDB = async (req, res) => {
+  const meal = typeof req.body?.mealName === 'string' ? req.body.mealName.trim().replace(/["\n]/g, ' ') : '';
+  if (meal.length < 3 || meal.length > 60) throw new HttpError(400, 'Type a dish between 3 and 60 letters long');
 
-
-  const { mealName } = req.body;
-  console.log('📡 Endpoint HIT: /api/recipes/ingredients-from-meal');
-  console.log('📦 Body received:', req.body);
-  if (!mealName || typeof mealName !== 'string' || mealName.trim().length < 3) {
-    return res.status(400).json({ error: 'Invalid or missing meal name.' });
-  }
-
-  try {
-    console.log('📥 Received meal name:', mealName);
-
-    const chatCompletion = await groq.chat.completions.create({
-      messages: [
-        {
-          role: 'system',
-          content: 'Return only a comma-separated list of raw ingredients with no explanation, no instructions.'
-        },
-        {
-          role: 'user',
-          content: `Give only ingredients for "${mealName}". Like: paneer, tomato, onion, garlic. No extra words.`
-        }
-      ],
-      model: 'llama-3.1-8b-instant',
-      temperature: 0.5,
-      max_tokens: 500,
-      top_p: 1
-    });
-
-    const rawIngredientsText = chatCompletion.choices[0]?.message?.content || '';
-    console.log('🧠 AI raw response:', rawIngredientsText);
-
-    const extractedIngredients = extractIngredientsFromText(rawIngredientsText);
-    console.log('🧪 Extracted ingredients:', extractedIngredients);
-
-    const crops = await Crop.find({
-      $or: extractedIngredients.map(ing => ({
-        name: { $regex: ing, $options: 'i' }
-      }))
-    });
-
-
-    console.log('🌾 Matched crops from DB:', crops);
-
-    res.json({
-      matchedIngredients: crops,
-      allIngredientsFromAI: extractedIngredients
-    });
-
-  } catch (error) {
-    const errData = error.response?.data || error.message;
-    console.error('❌ Error in getMatchedIngredientsFromDB:', errData);
-
-    if (
-      errData?.error?.message?.toLowerCase().includes('insufficient balance') ||
-      errData?.error?.code === 'invalid_request_error'
-    ) {
-      return res.status(402).json({
-        error: 'API quota exceeded or model access issue.'
-      });
+  const key = meal.toLowerCase();
+  let ingredients = remembered.get(key);
+  if (!ingredients) {
+    try {
+      ingredients = await askForIngredients(meal);
+    } catch (error) {
+      console.error('Could not get ingredients:', error.message);
+      throw new HttpError(503, 'The recipe helper is not answering right now. Please try again in a while.');
     }
-
-    res.status(500).json({ error: 'Unable to fetch matching ingredients.' });
+    if (ingredients.length) {
+      if (remembered.size >= MAX_REMEMBERED) remembered.delete(remembered.keys().next().value);
+      remembered.set(key, ingredients);
+    }
   }
+
+  const crops = ingredients.length
+    ? await Crop.find({ $or: ingredients.map((name) => ({ name: { $regex: name, $options: 'i' } })) })
+    : [];
+  res.json({ matchedIngredients: crops, allIngredientsFromAI: ingredients });
 };
